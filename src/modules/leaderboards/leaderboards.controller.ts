@@ -1,34 +1,90 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
-import { LeaderboardsService } from './leaderboards.service.js';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { PaginationDto } from '../../common/shared/dtos/pagination.dto.js';
+import {
+  CurrentUser,
+  type AuthenticatedUser,
+} from '../../core/decorators/current-user.decorator.js';
+import { Roles } from '../../core/decorators/roles.decorator.js';
+import { UuidParam } from '../../core/decorators/uuid-param.decorator.js';
+import { ProfilesService } from '../profiles/profiles.service.js';
+import { UserRole } from '../users/enum/user.enum.js';
 import { CreateLeaderboardDto } from './dto/create-leaderboard.dto.js';
+import { LeaderboardPositionQueryDto } from './dto/leaderboard-position-query.dto.js';
 import { UpdateLeaderboardDto } from './dto/update-leaderboard.dto.js';
+import { LeaderboardsService } from './leaderboards.service.js';
 
+@ApiBearerAuth('bearer')
 @Controller('leaderboards')
 export class LeaderboardsController {
-  constructor(private readonly leaderboardsService: LeaderboardsService) {}
-
-  @Post()
-  create(@Body() createLeaderboardDto: CreateLeaderboardDto) {
-    return this.leaderboardsService.create(createLeaderboardDto);
-  }
+  constructor(
+    private readonly leaderboardsService: LeaderboardsService,
+    private readonly profilesService: ProfilesService,
+  ) {}
 
   @Get()
-  findAll() {
-    return this.leaderboardsService.findAll();
+  findAll(@Query() pagination: PaginationDto) {
+    return this.leaderboardsService.findAll(pagination);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.leaderboardsService.findOne(+id);
+  @Get('game/:gameId/season/:season')
+  findByGameAndSeason(
+    @UuidParam('gameId') gameId: string,
+    @Query() pagination: PaginationDto,
+    @Param('season') season: string,
+  ) {
+    return this.leaderboardsService.findByGameAndSeason(
+      gameId,
+      season,
+      pagination,
+    );
+  }
+
+  @Get('game/:gameId')
+  findByGame(
+    @UuidParam('gameId') gameId: string,
+    @Query() pagination: PaginationDto,
+  ) {
+    return this.leaderboardsService.findByGame(gameId, pagination);
+  }
+
+  @Get('me')
+  async findMyPosition(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: LeaderboardPositionQueryDto,
+  ) {
+    const profile = await this.profilesService.findByUserId(user.userId);
+    return this.leaderboardsService.findMyPosition(
+      profile.id,
+      query.gameId,
+      query.season,
+    );
+  }
+
+  @Post()
+  @Roles(UserRole.STAFF)
+  create(@Body() dto: CreateLeaderboardDto) {
+    return this.leaderboardsService.upsertEntry(dto);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateLeaderboardDto: UpdateLeaderboardDto) {
-    return this.leaderboardsService.update(+id, updateLeaderboardDto);
+  @Roles(UserRole.STAFF)
+  update(@UuidParam('id') id: string, @Body() dto: UpdateLeaderboardDto) {
+    return this.leaderboardsService.update(id, dto);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.leaderboardsService.remove(+id);
+  @Roles(UserRole.STAFF)
+  remove(@UuidParam('id') id: string) {
+    return this.leaderboardsService.removeEntry(id);
   }
 }

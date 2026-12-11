@@ -1,4 +1,13 @@
-import { PartialType } from '@nestjs/mapped-types';
-import { CreateLeaderboardDto } from './create-leaderboard.dto.js';
+import { IsInt, IsOptional, Min } from 'class-validator';
 
-export class UpdateLeaderboardDto extends PartialType(CreateLeaderboardDto) {}
+export class UpdateLeaderboardDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  points?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  matchesPlayed?: number;
+}
