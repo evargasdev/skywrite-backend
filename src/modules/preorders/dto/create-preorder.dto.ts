@@ -1,39 +1,26 @@
 import {
   IsDecimal,
-  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { PreorderStatus } from '../enum/preorder.enum.js';
 
 export class CreatePreorderDto {
-  @IsUUID()
-  @IsNotEmpty()
-  profileId: string;
-
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
   productName: string;
 
   @IsOptional()
-  @IsUUID()
+  @IsUUID('4')
   @ValidateIf((_, value) => value !== null)
   gameId?: string | null;
 
   @IsDecimal({ decimal_digits: '1,2' })
-  @IsNotEmpty()
+  @Matches(/^\d{1,8}(?:\.\d{1,2})?$/)
   totalAmount: string;
-
-  @IsOptional()
-  @IsDecimal({ decimal_digits: '1,2' })
-  paidAmount?: string;
-
-  @IsOptional()
-  @IsEnum(PreorderStatus)
-  status?: PreorderStatus;
 }
