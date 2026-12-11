@@ -1,5 +1,5 @@
 import { ConfigType, registerAs } from '@nestjs/config';
-import * as Joi from 'joi';
+import Joi from 'joi';
 
 const JWT_ACCESS_TTL_DEFAULT = 604800; // 7 days in seconds change to 3600 for 1 hour in seconds
 const JWT_REFRESH_TTL_DEFAULT = 604800; // 7 days in seconds
