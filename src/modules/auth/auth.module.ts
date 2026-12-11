@@ -1,21 +1,25 @@
-import { forwardRef, Module } from '@nestjs/common';
+import { ClassSerializerInterceptor, forwardRef, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { authConfig, AuthVariables } from '../../common/config/auth.js';
-import { UsersModule } from '../users/users.module.js';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
-import { PasswordService } from './services/password.service.js';
-import { TokenService } from './services/token.service.js';
+import { authConfig, AuthVariables } from '../../common/config/auth.js';
+import { HttpExceptionFilter } from '../../core/filters/http-exception.filter.js';
+import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../../core/guards/roles.guard.js';
+import { ProfilesModule } from '../profiles/profiles.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
-import { ProfilesModule } from '../profiles/profiles.module.js';
+import { PasswordService } from './services/password.service.js';
+import { TokenService } from './services/token.service.js';
 
 @Module({
   imports: [
     ConfigModule.forFeature(authConfig),
-    forwardRef(() => UsersModule), // 👈 Prevents circular module resolution issues
+    forwardRef(() => UsersModule),
     SessionsModule,
-    ProfilesModule, // 👈 Import ProfilesModule instead of providing ProfilesService directly
+    ProfilesModule,
     JwtModule.registerAsync({
       imports: [ConfigModule.forFeature(authConfig)],
       inject: [authConfig.KEY],
@@ -26,7 +30,15 @@ import { ProfilesModule } from '../profiles/profiles.module.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, PasswordService, TokenService], // 👈 Removed ProfilesService
-  exports: [AuthService, PasswordService], // 👈 Export PasswordService if UsersService injects it
+  providers: [
+    AuthService,
+    PasswordService,
+    TokenService,
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_INTERCEPTOR, useClass: ClassSerializerInterceptor },
+    { provide: APP_FILTER, useClass: HttpExceptionFilter },
+  ],
+  exports: [AuthService, PasswordService, JwtModule],
 })
 export class AuthModule {}

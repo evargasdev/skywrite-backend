@@ -1,7 +1,7 @@
-import { IsNotEmpty, IsUUID } from 'class-validator';
+import { IsOptional, IsUUID } from 'class-validator';
 
 export class LogoutAllDto {
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
-  userId: string;
+  userId?: string;
 }

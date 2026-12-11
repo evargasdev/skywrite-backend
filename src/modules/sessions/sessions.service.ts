@@ -1,14 +1,13 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { CreateSessionDto } from './dto/create-session.dto.js';
-import { UpdateSessionDto } from './dto/update-session.dto.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { authConfig, type AuthVariables } from '../../common/config/auth.js';
-import { Session } from './entities/session.entity.js';
 import { hashToken } from '../../common/helpers.js';
-import { throwError, throwNotFound } from '../../common/throw-error.js';
-import { PaginationSessionsDto } from './dto/index.js';
 import { PaginationResponseDto } from '../../common/shared/dtos/index.js';
+import { throwError, throwNotFound } from '../../common/throw-error.js';
+import { CreateSessionDto } from './dto/create-session.dto.js';
+import { PaginationSessionsDto } from './dto/index.js';
+import { Session } from './entities/session.entity.js';
 
 @Injectable()
 export class SessionsService {
@@ -83,20 +82,25 @@ export class SessionsService {
   }
 
   async revoke(id: string): Promise<void> {
-    try {
-      await this.sessionRepository.update(id, {
-        revokedAt: new Date(),
-      });
-    } catch (error) {
+    const session = await this.findById(id);
+    if (!session) return throwNotFound('Session not found');
+    if (session.revokedAt) return;
+    const result = await this.sessionRepository.update(
+      { id, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
+    if (!result.affected) {
+      const current = await this.findById(id);
+      if (!current) return throwNotFound('Session not found');
+      if (current.revokedAt) return;
       return throwError(
         HttpStatus.INTERNAL_SERVER_ERROR,
         'Failed to revoke session',
-        error,
       );
     }
   }
 
-  async revokeByUserID(userId: string): Promise<void> {
+  async revokeByUserId(userId: string): Promise<void> {
     try {
       await this.sessionRepository.update(
         { userId, revokedAt: IsNull() },
@@ -114,13 +118,21 @@ export class SessionsService {
   async findActiveByUserId(
     paginationSessionsDto: PaginationSessionsDto,
   ): Promise<PaginationResponseDto<Partial<Session>>> {
-    const { offset = 0, limit = 10, userId } = paginationSessionsDto;
+    const { offset, limit, userId } = paginationSessionsDto;
 
     const query = this.sessionRepository
       .createQueryBuilder('session')
-      .leftJoinAndSelect('session.user', 'user')
-      .select(['session', 'user.id'])
+      .select([
+        'session.id',
+        'session.userId',
+        'session.expiresAt',
+        'session.revokedAt',
+        'session.createdAt',
+        'session.updatedAt',
+      ])
       .where('session.deletedAt IS NULL')
+      .andWhere('session.revokedAt IS NULL')
+      .andWhere('session.expiresAt > :now', { now: new Date() })
       .orderBy('session.createdAt', 'DESC')
       .skip(offset)
       .take(limit);
@@ -147,10 +159,8 @@ export class SessionsService {
 
   async isRevoked(id: string): Promise<boolean> {
     const session = await this.findById(id);
-    if (!session) {
-      throwNotFound('Session not found');
-    }
-    return session?.revokedAt !== null;
+    if (!session) return throwNotFound('Session not found');
+    return session.revokedAt !== null;
   }
 
   private calculateExpiry(): Date {

@@ -1,13 +1,4 @@
-import {
-  IsInt,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Max,
-  MaxLength,
-  Min,
-} from 'class-validator';
+import { IsNotEmpty, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class CreateProfileDto {
   @IsUUID()
@@ -18,15 +9,4 @@ export class CreateProfileDto {
   @IsNotEmpty()
   @MaxLength(255)
   name: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  @Max(10)
-  currentStamps?: number;
-
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  completedCards?: number;
 }

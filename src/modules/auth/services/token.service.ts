@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { authConfig, type AuthVariables } from '../../../common/config/auth.js';
 import { randomUUID } from 'node:crypto';
+import { authConfig, type AuthVariables } from '../../../common/config/auth.js';
 
 export interface TokenPayload {
   userId: string;
+  role: string;
 }
 
 export interface GeneratedTokens {
@@ -22,7 +23,8 @@ export class TokenService {
 
   generateTokens(payload: TokenPayload): GeneratedTokens {
     const jwtPayload = {
-      user: payload.userId,
+      sub: payload.userId,
+      role: payload.role,
     };
 
     const accessToken = this.jwtService.sign(jwtPayload, {
@@ -35,10 +37,10 @@ export class TokenService {
   }
 
   verifyToken(token: string): TokenPayload {
-    const payload = this.jwtService.verify<{ sub: string }>(token, {
+    const payload = this.jwtService.verify<{ sub: string; role: string }>(token, {
       secret: this.authCofig.secret,
     });
 
-    return { userId: payload.sub };
+    return { userId: payload.sub, role: payload.role };
   }
 }
