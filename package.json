@@ -19,7 +19,12 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
+    "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "migration:generate": "typeorm-ts-node-esm migration:generate src/common/database/migrations/InitMigration -d src/common/database/data-source.ts",
+    "migration:create": "typeorm-ts-node-esm migration:create src/common/database/migrations/CustomMigration",
+    "migration:run": "typeorm-ts-node-esm migration:run -d src/common/database/data-source.ts",
+    "migration:revert": "typeorm-ts-node-esm migration:revert -d src/common/database/data-source.ts",
+    "migration:show": "typeorm-ts-node-esm migration:show -d src/common/database/data-source.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -28,16 +33,17 @@
     "@nestjs/jwt": "^12.0.5",
     "@nestjs/mapped-types": "*",
     "@nestjs/platform-express": "^12.0.1",
+    "@nestjs/swagger": "^12.1.3",
     "@nestjs/typeorm": "^12.0.3",
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
-    "crypto": "^1.0.1",
+    "dotenv": "^18.0.10",
     "joi": "^18.3.2",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "typeorm": "^1.1.4"
+    "typeorm": "^0.3.28"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
@@ -54,6 +60,8 @@
     "prettier": "^3.4.2",
     "source-map-support": "^0.5.21",
     "supertest": "^7.0.0",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.2",
     "vite": "^8.0.0",
     "vitest": "^4.1.2"

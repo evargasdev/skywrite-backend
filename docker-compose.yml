@@ -1,0 +1,44 @@
+services:
+  postgres_db:
+    image: postgres:18.3-alpine3.22
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${PG_USERNAME}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DATABASE}
+    volumes:
+      - skywrite-db:/var/lib/postgresql
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "4000:3000"
+    volumes:
+      - /usr/app/node_modules
+    environment:
+      NODE_ENV: development
+      CI: true
+      PG_HOST: postgres_db
+      PG_PORT: ${PG_PORT}
+      PG_USERNAME: ${PG_USERNAME}
+      PG_PASSWORD: ${PG_PASSWORD}
+      PG_DATABASE: ${PG_DATABASE}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+    depends_on:
+      - postgres_db
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /usr/app/src
+        - action: sync
+          path: ./test
+          target: /usr/app/test
+        - action: rebuild
+          path: package.json
+
+volumes:
+  skywrite-db:
