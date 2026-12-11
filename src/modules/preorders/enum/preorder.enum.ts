@@ -1,0 +1,7 @@
+export enum PreorderStatus {
+  RESERVED = 'RESERVED',
+  PARTIAL = 'PARTIAL',
+  PAID = 'PAID',
+  DELIVERED = 'DELIVERED',
+  CANCELLED = 'CANCELLED',
+}
