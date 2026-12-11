@@ -23,7 +23,28 @@
 
 ## Description
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+NestJS backend for Skywrite. API routes use the `/api` prefix and require a bearer
+access token unless explicitly marked public.
+
+## API modules
+
+The supported account roles are `PLAYER` and `STAFF`. `STAFF` has the
+administrative permissions across user management, games, loyalty, rankings,
+preorders, tickets, and session management. Players can access their own
+profiles, sessions, preorders, tickets, and leaderboard positions.
+
+The main route groups are:
+
+- `/users`: current account, account updates, role and password changes.
+- `/profiles`: current profile, staff QR lookup, and profile administration.
+- `/sessions`: current sessions and session revocation.
+- `/games`: game listing and staff game management.
+- `/loyalty/stamps` and `/loyalty/badges`: stamp scans, history, and badges.
+- `/leaderboards`: rankings by game and season.
+- `/preorders`: reservations, payments, cancellations, and delivery.
+- `/tickets`: player support requests and staff ticket handling.
+
+Interactive API documentation is available at `/api/docs` outside production.
 
 ## Project setup
 

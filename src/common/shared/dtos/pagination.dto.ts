@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Min, Max } from 'class-validator';
+import { IsInt, IsOptional, IsString, MaxLength, Min, Max } from 'class-validator';
 
 export class PaginationDto {
   @IsOptional()
@@ -16,5 +16,7 @@ export class PaginationDto {
   limit: number = 10;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(255)
   search: string;
 }
