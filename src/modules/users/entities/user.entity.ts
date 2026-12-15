@@ -4,6 +4,7 @@ import { Base } from '../../../common/shared/entities/base.entity.js';
 import type { StampTransaction } from '../../loyalty/entities/stamp_transaction.entity.js';
 import type { Profile } from '../../profiles/entities/profile.entity.js';
 import type { Session } from '../../sessions/entities/session.entity.js';
+import type { CreditTransaction } from '../../credit/entities/credit-transaction.entity.js';
 import { UserRole } from '../enum/user.enum.js';
 
 @Entity('users')
@@ -40,4 +41,10 @@ export class User extends Base {
     (stamp_transaction: StampTransaction) => stamp_transaction.staff,
   )
   scannedTransactions: Relation<StampTransaction[]>;
+
+  @OneToMany(
+    'CreditTransaction',
+    (creditTransaction: CreditTransaction) => creditTransaction.staff,
+  )
+  issuedCreditTransactions: Relation<CreditTransaction[]>;
 }

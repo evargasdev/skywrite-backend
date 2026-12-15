@@ -6,7 +6,9 @@ import {
   Get,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
+import { PaginationDto } from '../../common/shared/dtos/pagination.dto.js';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import {
   CurrentUser,
@@ -30,6 +32,12 @@ export class ProfilesController {
     return this.profilesService.create(createProfileDto);
   }
 
+  @Get()
+  @Roles(UserRole.STAFF)
+  findPlayers(@Query() query: PaginationDto) {
+    return this.profilesService.findPlayers(query);
+  }
+
   @Get('me')
   findMe(@CurrentUser() user: AuthenticatedUser) {
     return this.profilesService.findByUserId(user.userId);
@@ -38,7 +46,7 @@ export class ProfilesController {
   @Get('qr/:qrToken')
   @Roles(UserRole.STAFF)
   findByQrToken(@UuidParam('qrToken') qrToken: string) {
-    return this.profilesService.findByQrToken(qrToken);
+    return this.profilesService.findPlayerByQrToken(qrToken);
   }
 
   @Get(':id')
