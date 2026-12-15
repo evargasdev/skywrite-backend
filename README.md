@@ -36,15 +36,53 @@ profiles, sessions, preorders, tickets, and leaderboard positions.
 The main route groups are:
 
 - `/users`: current account, account updates, role and password changes.
-- `/profiles`: current profile, staff QR lookup, and profile administration.
+- `/profiles`: current profile, staff QR lookup, profile administration, and
+  store credit. Staff can create signed credit transactions at
+  `/profiles/:profileId/credit`; the player or staff can read the paginated
+  transaction history at `/profiles/:profileId/credit/history`.
 - `/sessions`: current sessions and session revocation.
 - `/games`: game listing and staff game management.
 - `/loyalty/stamps` and `/loyalty/badges`: stamp scans, history, and badges.
-- `/leaderboards`: rankings by game and season.
+- `/leaderboards`: rankings accept `gameId` and `season` filters and include the
+  player's name and position; `/leaderboards/seasons` lists available seasons,
+  optionally filtered by `gameId`.
 - `/preorders`: reservations, payments, cancellations, and delivery.
 - `/tickets`: player support requests and staff ticket handling.
 
+List endpoints accept `offset` and `limit` (default `10`, maximum `100`) and
+return `data`, `total`, `offset`, and `limit`. Ticket lists also accept a
+`status` filter. Preorder lists include the full pending balance as
+`pendingTotal`; stamp history and profile badge lists use the same paginated
+response shape. Repeated user, profile, game, badge, ranking, preorder, ticket,
+and loyalty-history list queries are cached in process memory for 30 seconds
+and invalidated after related writes. This cache is local to each API instance
+and is not shared between replicas.
+
+Store-credit transactions update the profile balance and ledger atomically
+under a pessimistic row lock. Preorder payments made with credit also update
+the preorder's paid amount and status in the same transaction.
+
 Interactive API documentation is available at `/api/docs` outside production.
+
+## Authentication and request limits
+
+- `JWT_SECRET` is required at startup and must contain at least 32 characters.
+  Refresh tokens are opaque random values; the backend stores only their SHA-256
+  hashes, so `JWT_REFRESH_SECRET` is not used.
+- Access JWTs expire after 15 minutes and include the session ID. Every
+  authenticated request checks that the session is still active, so logout,
+  password changes, role changes, and session revocation invalidate existing
+  access tokens immediately. Tokens issued before this session check was
+  introduced must be replaced by signing in again.
+- Refresh rotates the refresh token while locking the session row in a database
+  transaction. Reuse of a revoked refresh token revokes all sessions for that
+  user.
+- Public registration accepts `email`, `password`, and `name`; new accounts
+  always receive the `PLAYER` role. Public clients cannot assign a role.
+- Requests are limited to 100 per minute by default; registration, login, and
+  refresh have limits of 3, 5, and 10 requests per minute, respectively. These
+  limits use the in-memory store and must be replaced with a shared store if the
+  API runs on multiple instances.
 
 ## Project setup
 
