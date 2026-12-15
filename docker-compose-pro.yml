@@ -1,0 +1,28 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.pro
+      target: production
+    container_name: skywrite-api
+    restart: unless-stopped
+    ports:
+      - '${API_PORT:-4000}:3000'
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es requerida en producción}
+      JWT_SECRET: ${JWT_SECRET}
+      STAFF_EMAIL: ${STAFF_EMAIL}
+      STAFF_PASSWORD: ${STAFF_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

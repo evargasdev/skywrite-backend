@@ -22,11 +22,15 @@ const migrationsDir = join(import.meta.dirname, 'migrations', '*{.ts,.js}');
 
 const options: DataSourceOptions = {
   type: 'postgres',
-  host: `${envs.PG_HOST}`,
-  port: parseInt(`${envs.PG_PORT}`),
-  username: `${envs.PG_USERNAME}`,
-  password: `${envs.PG_PASSWORD}`,
-  database: `${envs.PG_DATABASE}`,
+  ...(envs.DATABASE_URL
+    ? { url: envs.DATABASE_URL }
+    : {
+        host: envs.PG_HOST,
+        port: envs.PG_PORT,
+        username: envs.PG_USERNAME,
+        password: envs.PG_PASSWORD,
+        database: envs.PG_DATABASE,
+      }),
   entities: [entitiesDir],
   migrations: [migrationsDir],
   synchronize: false,
