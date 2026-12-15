@@ -41,19 +41,23 @@ export class LoyaltyController {
   }
 
   @Get('stamps/me')
-  async getMyStampHistory(@CurrentUser() user: AuthenticatedUser) {
+  async getMyStampHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() pagination: PaginationDto,
+  ) {
     const profile = await this.profilesService.findByUserId(user.userId);
-    return this.loyaltyService.getStampHistory(profile.id);
+    return this.loyaltyService.getStampHistory(profile.id, pagination);
   }
 
   @Get('stamps/profile/:profileId')
   async getProfileStampHistory(
     @UuidParam('profileId') profileId: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Query() pagination: PaginationDto,
   ) {
     const profile = await this.loyaltyService.findProfile(profileId);
     this.assertOwnerOrStaff(profile.userId, user);
-    return this.loyaltyService.getStampHistory(profileId);
+    return this.loyaltyService.getStampHistory(profileId, pagination);
   }
 
   @Get('stamps/:id')
@@ -103,10 +107,23 @@ export class LoyaltyController {
     return this.loyaltyService.awardBadge(profileId, badgeId);
   }
 
+  // Register the literal "me" route before the :profileId route below.
   @Get('profiles/me/badges')
-  async getMyBadges(@CurrentUser() user: AuthenticatedUser) {
+  async getMyBadges(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() pagination: PaginationDto,
+  ) {
     const profile = await this.profilesService.findByUserId(user.userId);
-    return this.loyaltyService.findProfileBadges(profile.id);
+    return this.loyaltyService.findProfileBadges(profile.id, pagination);
+  }
+
+  @Get('profiles/:profileId/badges')
+  @Roles(UserRole.STAFF)
+  getProfileBadges(
+    @UuidParam('profileId') profileId: string,
+    @Query() pagination: PaginationDto,
+  ) {
+    return this.loyaltyService.findProfileBadges(profileId, pagination);
   }
 
   @Delete('profiles/:profileId/badges/:badgeId')

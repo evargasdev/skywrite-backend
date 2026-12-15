@@ -2,8 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { PaginationResponseDto } from '../../common/shared/dtos/pagination-response.dto.js';
-import { PaginationDto } from '../../common/shared/dtos/pagination.dto.js';
 import { throwNotFound } from '../../common/throw-error.js';
+import { QueryCacheService } from '../../common/cache/query-cache.service.js';
 import { Game } from '../games/entities/game.entity.js';
 import { Profile } from '../profiles/entities/profile.entity.js';
 import { CreatePreorderDto } from './dto/create-preorder.dto.js';
@@ -11,6 +11,11 @@ import { RegisterPaymentDto } from './dto/register-payment.dto.js';
 import { UpdatePreorderDto } from './dto/update-preorder.dto.js';
 import { Preorder } from './entities/preorder.entity.js';
 import { PreorderStatus } from './enum/preorder.enum.js';
+import { PreorderQueryDto } from './dto/preorder-query.dto.js';
+
+type PreorderPaginationResponse = PaginationResponseDto<Preorder> & {
+  pendingTotal: string;
+};
 
 @Injectable()
 export class PreordersService {
@@ -22,6 +27,7 @@ export class PreordersService {
     private readonly profilesRepository: Repository<Profile>,
     @InjectRepository(Game)
     private readonly gamesRepository: Repository<Game>,
+    private readonly queryCache: QueryCacheService,
   ) {}
 
   async create(dto: CreatePreorderDto, profileId: string): Promise<Preorder> {
@@ -35,39 +41,73 @@ export class PreordersService {
       paidAmount: '0.00',
       status: PreorderStatus.RESERVED,
     });
-    return this.preordersRepository.save(preorder);
+    const created = await this.preordersRepository.save(preorder);
+    this.invalidateListCaches();
+    return created;
   }
 
   async findAll(
-    pagination: PaginationDto,
-  ): Promise<PaginationResponseDto<Preorder>> {
-    const { offset, limit, search } = pagination;
-    const query = this.preordersRepository.createQueryBuilder('preorder');
-    if (search) {
-      query.andWhere('LOWER(preorder.productName) LIKE LOWER(:search)', {
-        search: `%${search}%`,
-      });
-    }
-    const [data, total] = await query
-      .orderBy('preorder.createdAt', 'DESC')
-      .skip(offset)
-      .take(limit)
-      .getManyAndCount();
-    return { data, total, offset, limit };
+    pagination: PreorderQueryDto,
+  ): Promise<PreorderPaginationResponse> {
+    const { offset, limit, search, status } = pagination;
+    const key = `preorders:list:${JSON.stringify({ offset, limit, search, status })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const query = this.preordersRepository
+        .createQueryBuilder('preorder')
+        .leftJoinAndSelect('preorder.profile', 'profile')
+        .leftJoinAndSelect('profile.user', 'user')
+        .leftJoinAndSelect('preorder.game', 'game')
+        .select([
+          'preorder.id',
+          'preorder.profileId',
+          'preorder.productName',
+          'preorder.gameId',
+          'preorder.totalAmount',
+          'preorder.paidAmount',
+          'preorder.status',
+          'preorder.createdAt',
+          'profile.id',
+          'profile.name',
+          'user.id',
+          'user.email',
+          'game.id',
+          'game.name',
+        ]);
+      if (search) {
+        query.andWhere('LOWER(preorder.productName) LIKE LOWER(:search)', {
+          search: `%${search}%`,
+        });
+      }
+      if (status) query.andWhere('preorder.status = :status', { status });
+      const [data, total] = await query
+        .orderBy('preorder.createdAt', 'DESC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
+      const pendingTotal = await this.calculatePendingTotal(search);
+      return { data, total, offset, limit, pendingTotal };
+    });
   }
 
   async findByProfile(
     profileId: string,
-    pagination: PaginationDto,
-  ): Promise<PaginationResponseDto<Preorder>> {
-    const { offset, limit } = pagination;
-    const [data, total] = await this.preordersRepository.findAndCount({
-      where: { profileId },
-      order: { createdAt: 'DESC' },
-      skip: offset,
-      take: limit,
+    pagination: PreorderQueryDto,
+  ): Promise<PreorderPaginationResponse> {
+    const { offset, limit, status } = pagination;
+    const key = `preorders:profile:${profileId}:${JSON.stringify({ offset, limit, status })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const query = this.preordersRepository
+        .createQueryBuilder('preorder')
+        .where('preorder.profileId = :profileId', { profileId });
+      if (status) query.andWhere('preorder.status = :status', { status });
+      const [data, total] = await query
+        .orderBy('preorder.createdAt', 'DESC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
+      const pendingTotal = await this.calculatePendingTotal(undefined, profileId);
+      return { data, total, offset, limit, pendingTotal };
     });
-    return { data, total, offset, limit };
   }
 
   async findOne(id: string): Promise<Preorder> {
@@ -96,7 +136,9 @@ export class PreordersService {
       preorder.paidAmount,
       preorder.totalAmount,
     );
-    return this.preordersRepository.save(preorder);
+    const updated = await this.preordersRepository.save(preorder);
+    this.invalidateListCaches();
+    return updated;
   }
 
   async registerPayment(
@@ -138,6 +180,7 @@ export class PreordersService {
       await queryRunner.manager.save(preorder);
       await queryRunner.commitTransaction();
       transactionStarted = false;
+      this.invalidateListCaches();
       return preorder;
     } catch (error) {
       if (transactionStarted) await queryRunner.rollbackTransaction();
@@ -164,7 +207,9 @@ export class PreordersService {
       throw new BadRequestException('A delivered preorder cannot be cancelled');
     }
     preorder.status = PreorderStatus.CANCELLED;
-    return this.preordersRepository.save(preorder);
+    const updated = await this.preordersRepository.save(preorder);
+    this.invalidateListCaches();
+    return updated;
   }
 
   async deliver(id: string): Promise<Preorder> {
@@ -180,12 +225,15 @@ export class PreordersService {
       throw new BadRequestException('A cancelled preorder cannot be delivered');
     }
     preorder.status = PreorderStatus.DELIVERED;
-    return this.preordersRepository.save(preorder);
+    const updated = await this.preordersRepository.save(preorder);
+    this.invalidateListCaches();
+    return updated;
   }
 
   async softDelete(id: string): Promise<void> {
     const preorder = await this.findOne(id);
     await this.preordersRepository.softDelete(preorder.id);
+    this.invalidateListCaches();
   }
 
   private async findProfile(id: string): Promise<Profile> {
@@ -198,6 +246,34 @@ export class PreordersService {
     const game = await this.gamesRepository.findOne({ where: { id } });
     if (!game) return throwNotFound('Game not found');
     return game;
+  }
+
+  private async calculatePendingTotal(
+    search?: string,
+    profileId?: string,
+  ): Promise<string> {
+    const query = this.preordersRepository
+      .createQueryBuilder('preorder')
+      .select(
+        'COALESCE(SUM(GREATEST(preorder.totalAmount - preorder.paidAmount, 0)), 0)',
+        'pendingTotal',
+      );
+    if (search) {
+      query.andWhere('LOWER(preorder.productName) LIKE LOWER(:search)', {
+        search: `%${search}%`,
+      });
+    }
+    if (profileId) {
+      query.andWhere('preorder.profileId = :profileId', { profileId });
+    }
+    const result = await query.getRawOne<{ pendingTotal: string }>();
+    if (!result) throw new Error('Preorder pending total query returned no result');
+    return result.pendingTotal;
+  }
+
+  private invalidateListCaches(): void {
+    this.queryCache.invalidate('preorders:list');
+    this.queryCache.invalidate('preorders:profile');
   }
 
   private toCents(amount: string): number {

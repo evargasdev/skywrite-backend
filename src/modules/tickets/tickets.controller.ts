@@ -11,7 +11,6 @@ import {
 import { CurrentUser, type AuthenticatedUser } from '../../core/decorators/current-user.decorator.js';
 import { Roles } from '../../core/decorators/roles.decorator.js';
 import { UuidParam } from '../../core/decorators/uuid-param.decorator.js';
-import { PaginationDto } from '../../common/shared/dtos/pagination.dto.js';
 import { UserRole } from '../users/enum/user.enum.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { ChangeTicketStatusDto } from './dto/change-ticket-status.dto.js';
@@ -19,6 +18,7 @@ import { CreateTicketDto } from './dto/create-ticket.dto.js';
 import { ReplyTicketDto } from './dto/reply-ticket.dto.js';
 import { UpdateTicketDto } from './dto/update-ticket.dto.js';
 import { TicketsService } from './tickets.service.js';
+import { TicketQueryDto } from './dto/ticket-query.dto.js';
 import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiBearerAuth('bearer')
@@ -41,7 +41,7 @@ export class TicketsController {
   @Get('me')
   async findMine(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() pagination: PaginationDto,
+    @Query() pagination: TicketQueryDto,
   ) {
     const profile = await this.profilesService.findByUserId(user.userId);
     return this.ticketsService.findByProfile(profile.id, pagination);
@@ -49,7 +49,7 @@ export class TicketsController {
 
   @Get()
   @Roles(UserRole.STAFF)
-  findAll(@Query() pagination: PaginationDto) {
+  findAll(@Query() pagination: TicketQueryDto) {
     return this.ticketsService.findAll(pagination);
   }
 

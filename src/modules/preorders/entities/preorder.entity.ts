@@ -1,7 +1,15 @@
-import { Column, Entity, JoinColumn, ManyToOne, type Relation } from 'typeorm';
+import {
+  Column,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  type Relation,
+} from 'typeorm';
 import { Base } from '../../../common/shared/entities/base.entity.js';
 import type { Game } from '../../games/entities/game.entity.js';
 import type { Profile } from '../../profiles/entities/profile.entity.js';
+import type { CreditTransaction } from '../../credit/entities/credit-transaction.entity.js';
 import { PreorderStatus } from '../enum/preorder.enum.js';
 
 @Entity('preorders')
@@ -52,4 +60,10 @@ export class Preorder extends Base {
   })
   @JoinColumn({ name: 'game_id' })
   game: Relation<Game | null>;
+
+  @OneToMany(
+    'CreditTransaction',
+    (creditTransaction: CreditTransaction) => creditTransaction.preorder,
+  )
+  creditTransactions: Relation<CreditTransaction[]>;
 }

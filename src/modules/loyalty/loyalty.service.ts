@@ -13,12 +13,14 @@ import { PaginationDto } from '../../common/shared/dtos/pagination.dto.js';
 import { PaginationResponseDto } from '../../common/shared/dtos/pagination-response.dto.js';
 import { throwError, throwNotFound } from '../../common/throw-error.js';
 import { Profile } from '../profiles/entities/profile.entity.js';
+import { UserRole } from '../users/enum/user.enum.js';
 import { Badge } from './entities/badge.entity.js';
 import { ProfileBadge } from './entities/profile-badge.entity.js';
 import { StampTransaction } from './entities/stamp_transaction.entity.js';
 import { CreateBadgeDto } from './dto/create-badge.dto.js';
 import { UpdateBadgeDto } from './dto/update-badge.dto.js';
 import { ScanStampsDto } from './dto/scan-stamps.dto.js';
+import { QueryCacheService } from '../../common/cache/query-cache.service.js';
 
 @Injectable()
 export class LoyaltyService {
@@ -32,25 +34,29 @@ export class LoyaltyService {
     private readonly profileBadgesRepository: Repository<ProfileBadge>,
     @InjectRepository(StampTransaction)
     private readonly stampTransactionsRepository: Repository<StampTransaction>,
+    private readonly queryCache: QueryCacheService,
   ) {}
 
   async findAllBadges(
     pagination: PaginationDto,
   ): Promise<PaginationResponseDto<Badge>> {
     const { offset, limit, search } = pagination;
-    const query = this.badgesRepository.createQueryBuilder('badge');
-    if (search) {
-      query.andWhere(
-        '(LOWER(badge.name) LIKE LOWER(:search) OR LOWER(badge.slug) LIKE LOWER(:search))',
-        { search: `%${search}%` },
-      );
-    }
-    const [data, total] = await query
-      .orderBy('badge.name', 'ASC')
-      .skip(offset)
-      .take(limit)
-      .getManyAndCount();
-    return { data, total, offset, limit };
+    const key = `loyalty:badges:${JSON.stringify({ offset, limit, search })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const query = this.badgesRepository.createQueryBuilder('badge');
+      if (search) {
+        query.andWhere(
+          '(LOWER(badge.name) LIKE LOWER(:search) OR LOWER(badge.slug) LIKE LOWER(:search))',
+          { search: `%${search}%` },
+        );
+      }
+      const [data, total] = await query
+        .orderBy('badge.name', 'ASC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
+      return { data, total, offset, limit };
+    });
   }
 
   async findBadge(id: string): Promise<Badge> {
@@ -66,7 +72,10 @@ export class LoyaltyService {
     });
     if (existing) throw new ConflictException('Badge slug already exists');
     try {
-      return await this.badgesRepository.save(this.badgesRepository.create(dto));
+      const badge = await this.badgesRepository.save(this.badgesRepository.create(dto));
+      this.queryCache.invalidate('loyalty:badges');
+      this.queryCache.invalidate('loyalty:profile-badges');
+      return badge;
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         throw new ConflictException('Badge slug already exists');
@@ -90,7 +99,10 @@ export class LoyaltyService {
     }
     Object.assign(badge, dto);
     try {
-      return await this.badgesRepository.save(badge);
+      const updated = await this.badgesRepository.save(badge);
+      this.queryCache.invalidate('loyalty:badges');
+      this.queryCache.invalidate('loyalty:profile-badges');
+      return updated;
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         throw new ConflictException('Badge slug already exists');
@@ -106,6 +118,8 @@ export class LoyaltyService {
   async softDeleteBadge(id: string): Promise<void> {
     const badge = await this.findBadge(id);
     await this.badgesRepository.softDelete(badge.id);
+    this.queryCache.invalidate('loyalty:badges');
+    this.queryCache.invalidate('loyalty:profile-badges');
   }
 
   async awardBadge(profileId: string, badgeId: string): Promise<ProfileBadge> {
@@ -121,12 +135,15 @@ export class LoyaltyService {
     }
     if (existing) {
       await this.profileBadgesRepository.recover(existing);
+      this.queryCache.invalidate(`loyalty:profile-badges:${profileId}`);
       return existing;
     }
 
-    return this.profileBadgesRepository.save(
+    const assignment = await this.profileBadgesRepository.save(
       this.profileBadgesRepository.create({ profileId, badgeId }),
     );
+    this.queryCache.invalidate(`loyalty:profile-badges:${profileId}`);
+    return assignment;
   }
 
   async removeBadgeFromProfile(
@@ -138,46 +155,69 @@ export class LoyaltyService {
     });
     if (!assignment) return throwNotFound('Profile badge not found');
     await this.profileBadgesRepository.softDelete(assignment.id);
+    this.queryCache.invalidate(`loyalty:profile-badges:${profileId}`);
   }
 
-  async findProfileBadges(profileId: string) {
-    await this.findProfile(profileId);
-    return this.profileBadgesRepository
-      .createQueryBuilder('profileBadge')
-      .innerJoinAndSelect('profileBadge.badge', 'badge')
-      .select([
-        'profileBadge.id',
-        'profileBadge.profileId',
-        'profileBadge.badgeId',
-        'profileBadge.createdAt',
-        'badge.id',
-        'badge.slug',
-        'badge.name',
-        'badge.description',
-      ])
-      .where('profileBadge.profileId = :profileId', { profileId })
-      .andWhere('profileBadge.deletedAt IS NULL')
-      .andWhere('badge.deletedAt IS NULL')
-      .orderBy('profileBadge.createdAt', 'DESC')
-      .getMany();
+  async findProfileBadges(
+    profileId: string,
+    pagination: PaginationDto,
+  ): Promise<PaginationResponseDto<ProfileBadge>> {
+    const { offset, limit } = pagination;
+    const key = `loyalty:profile-badges:${profileId}:${JSON.stringify({ offset, limit })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      await this.findProfile(profileId);
+      const query = this.profileBadgesRepository
+        .createQueryBuilder('profileBadge')
+        .innerJoinAndSelect('profileBadge.badge', 'badge')
+        .select([
+          'profileBadge.id',
+          'profileBadge.profileId',
+          'profileBadge.badgeId',
+          'profileBadge.createdAt',
+          'badge.id',
+          'badge.slug',
+          'badge.name',
+          'badge.description',
+        ])
+        .where('profileBadge.profileId = :profileId', { profileId })
+        .andWhere('profileBadge.deletedAt IS NULL')
+        .andWhere('badge.deletedAt IS NULL');
+      const [data, total] = await query
+        .orderBy('profileBadge.createdAt', 'DESC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
+      return { data, total, offset, limit };
+    });
   }
 
-  async getStampHistory(profileId: string): Promise<StampTransaction[]> {
-    const profile = await this.findProfile(profileId);
-    return this.stampTransactionsRepository
-      .createQueryBuilder('transaction')
-      .select([
-        'transaction.id',
-        'transaction.playerId',
-        'transaction.staffId',
-        'transaction.stampsAdded',
-        'transaction.notes',
-        'transaction.createdAt',
-      ])
-      .where('transaction.playerId = :userId', { userId: profile.userId })
-      .andWhere('transaction.deletedAt IS NULL')
-      .orderBy('transaction.createdAt', 'DESC')
-      .getMany();
+  async getStampHistory(
+    profileId: string,
+    pagination: PaginationDto,
+  ): Promise<PaginationResponseDto<StampTransaction>> {
+    const { offset, limit } = pagination;
+    const key = `loyalty:stamp-history:${profileId}:${JSON.stringify({ offset, limit })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const profile = await this.findProfile(profileId);
+      const query = this.stampTransactionsRepository
+        .createQueryBuilder('transaction')
+        .select([
+          'transaction.id',
+          'transaction.playerId',
+          'transaction.staffId',
+          'transaction.stampsAdded',
+          'transaction.notes',
+          'transaction.createdAt',
+        ])
+        .where('transaction.playerId = :userId', { userId: profile.userId })
+        .andWhere('transaction.deletedAt IS NULL');
+      const [data, total] = await query
+        .orderBy('transaction.createdAt', 'DESC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
+      return { data, total, offset, limit };
+    });
   }
 
   async findStampTransaction(id: string): Promise<StampTransaction> {
@@ -213,8 +253,10 @@ export class LoyaltyService {
       const profile = await queryRunner.manager
         .getRepository(Profile)
         .createQueryBuilder('profile')
+        .innerJoin('profile.user', 'user')
         .setLock('pessimistic_write')
         .where('profile.qrToken = :qrToken', { qrToken: dto.qrToken })
+        .andWhere('user.role = :role', { role: UserRole.PLAYER })
         .getOne();
 
       if (!profile) return throwNotFound('Profile not found');
@@ -240,6 +282,9 @@ export class LoyaltyService {
       await queryRunner.manager.save(profile);
       await queryRunner.commitTransaction();
       transactionStarted = false;
+      this.queryCache.invalidate(`loyalty:stamp-history:${profile.id}`);
+      this.queryCache.invalidate('profiles:list');
+      this.queryCache.invalidate(`profiles:by-user:${profile.userId}`);
       return {
         profile: {
           id: profile.id,

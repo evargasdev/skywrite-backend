@@ -15,6 +15,7 @@ import { SessionsService } from '../sessions/sessions.service.js';
 import { PasswordService } from '../auth/services/password.service.js';
 import { throwError, throwNotFound } from '../../common/throw-error.js';
 import { UserRole } from './enum/user.enum.js';
+import { QueryCacheService } from '../../common/cache/query-cache.service.js';
 
 @Injectable()
 export class UsersService {
@@ -23,6 +24,7 @@ export class UsersService {
     private readonly usersRepository: Repository<User>,
     private readonly sessionsService: SessionsService,
     private readonly passwordService: PasswordService,
+    private readonly queryCache: QueryCacheService,
   ) {}
 
   async create(dto: CreateUserDto): Promise<User> {
@@ -40,7 +42,9 @@ export class UsersService {
         role: dto.role,
       });
 
-      return await this.usersRepository.save(user);
+      const created = await this.usersRepository.save(user);
+      this.queryCache.invalidate('users:list');
+      return created;
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         return throwError(HttpStatus.CONFLICT, 'Email already in use');
@@ -61,18 +65,21 @@ export class UsersService {
     pagination: PaginationDto,
   ): Promise<PaginationResponseDto<User>> {
     const { offset, limit, search } = pagination;
-    const query = this.usersRepository.createQueryBuilder('user');
-    if (search) {
-      query.andWhere('LOWER(user.email) LIKE LOWER(:search)', {
-        search: `%${search}%`,
-      });
-    }
-    const [data, total] = await query
-      .orderBy('user.createdAt', 'DESC')
-      .skip(offset)
-      .take(limit)
-      .getManyAndCount();
-    return { data, total, offset, limit };
+    const key = `users:list:${JSON.stringify({ offset, limit, search })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const query = this.usersRepository.createQueryBuilder('user');
+      if (search) {
+        query.andWhere('LOWER(user.email) LIKE LOWER(:search)', {
+          search: `%${search}%`,
+        });
+      }
+      const [data, total] = await query
+        .orderBy('user.createdAt', 'DESC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
+      return { data, total, offset, limit };
+    });
   }
 
   async findByEmail(email: string): Promise<User | null> {
@@ -102,7 +109,13 @@ export class UsersService {
     }
 
     try {
-      return await this.usersRepository.save(user);
+      const updated = await this.usersRepository.save(user);
+      this.queryCache.invalidate('users:list');
+      this.queryCache.invalidate('profiles:list');
+      this.queryCache.invalidate(`profiles:by-user:${id}`);
+      this.queryCache.invalidate('tickets:list');
+      this.queryCache.invalidate('preorders:list');
+      return updated;
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         return throwError(HttpStatus.CONFLICT, 'Email already in use');
@@ -121,6 +134,11 @@ export class UsersService {
     if (user.role === role) return user;
     user.role = role;
     const updatedUser = await this.usersRepository.save(user);
+    this.queryCache.invalidate('users:list');
+    this.queryCache.invalidate('profiles:list');
+    this.queryCache.invalidate(`profiles:by-user:${id}`);
+    this.queryCache.invalidate('tickets:list');
+    this.queryCache.invalidate('preorders:list');
     await this.sessionsService.revokeByUserId(id);
     return updatedUser;
   }
@@ -158,6 +176,11 @@ export class UsersService {
     try {
       await this.sessionsService.revokeByUserId(id);
       await this.usersRepository.softDelete(id);
+      this.queryCache.invalidate('users:list');
+      this.queryCache.invalidate('profiles:list');
+      this.queryCache.invalidate(`profiles:by-user:${id}`);
+      this.queryCache.invalidate('tickets:list');
+      this.queryCache.invalidate('preorders:list');
       user.deletedAt = new Date();
       return user;
     } catch (error) {

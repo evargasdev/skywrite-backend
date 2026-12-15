@@ -7,17 +7,18 @@ import {
   Patch,
   Post,
   Query,
+  BadRequestException,
 } from '@nestjs/common';
 import { CurrentUser, type AuthenticatedUser } from '../../core/decorators/current-user.decorator.js';
 import { Roles } from '../../core/decorators/roles.decorator.js';
 import { UuidParam } from '../../core/decorators/uuid-param.decorator.js';
-import { PaginationDto } from '../../common/shared/dtos/pagination.dto.js';
 import { UserRole } from '../users/enum/user.enum.js';
 import { CreatePreorderDto } from './dto/create-preorder.dto.js';
 import { RegisterPaymentDto } from './dto/register-payment.dto.js';
 import { UpdatePreorderDto } from './dto/update-preorder.dto.js';
 import { PreordersService } from './preorders.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { PreorderQueryDto } from './dto/preorder-query.dto.js';
 import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiBearerAuth('bearer')
@@ -33,20 +34,26 @@ export class PreordersController {
     @Body() dto: CreatePreorderDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    if (user.role === UserRole.STAFF) {
+      if (!dto.profileId) {
+        throw new BadRequestException('A player profile is required');
+      }
+      return this.preordersService.create(dto, dto.profileId);
+    }
     const profile = await this.profilesService.findByUserId(user.userId);
     return this.preordersService.create(dto, profile.id);
   }
 
   @Get()
   @Roles(UserRole.STAFF)
-  findAll(@Query() pagination: PaginationDto) {
+  findAll(@Query() pagination: PreorderQueryDto) {
     return this.preordersService.findAll(pagination);
   }
 
   @Get('me')
   async findMine(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() pagination: PaginationDto,
+    @Query() pagination: PreorderQueryDto,
   ) {
     const profile = await this.profilesService.findByUserId(user.userId);
     return this.preordersService.findByProfile(profile.id, pagination);
