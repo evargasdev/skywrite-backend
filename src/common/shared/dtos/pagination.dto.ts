@@ -18,5 +18,5 @@ export class PaginationDto {
   @IsOptional()
   @IsString()
   @MaxLength(255)
-  search: string;
+  search?: string;
 }
