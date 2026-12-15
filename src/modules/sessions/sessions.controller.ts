@@ -16,6 +16,7 @@ import { UserRole } from '../users/enum/user.enum.js';
 import { PaginationSessionsDto } from './dto/index.js';
 import { RevokeSessionsDto } from './dto/revoke-sessions.dto.js';
 import { SessionsService } from './sessions.service.js';
+import { PaginationDto } from '../../common/shared/dtos/pagination.dto.js';
 
 @ApiBearerAuth('bearer')
 @Controller('sessions')
@@ -25,7 +26,7 @@ export class SessionsController {
   @Get('me')
   findMe(
     @CurrentUser() user: AuthenticatedUser,
-    @Query() pagination: PaginationSessionsDto,
+    @Query() pagination: PaginationDto,
   ) {
     return this.sessionsService.findActiveByUserId({
       offset: pagination.offset,

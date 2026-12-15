@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, MoreThan, Repository } from 'typeorm';
 import { authConfig, type AuthVariables } from '../../common/config/auth.js';
 import { hashToken } from '../../common/helpers.js';
 import { PaginationResponseDto } from '../../common/shared/dtos/index.js';
@@ -8,6 +8,12 @@ import { throwError, throwNotFound } from '../../common/throw-error.js';
 import { CreateSessionDto } from './dto/create-session.dto.js';
 import { PaginationSessionsDto } from './dto/index.js';
 import { Session } from './entities/session.entity.js';
+
+export type RefreshRotationResult =
+  | { status: 'invalid' }
+  | { status: 'expired' }
+  | { status: 'reused' }
+  | { status: 'rotated'; userId: string; sessionId: string };
 
 @Injectable()
 export class SessionsService {
@@ -79,6 +85,67 @@ export class SessionsService {
         error,
       );
     }
+  }
+
+  async rotateRefreshToken(
+    refreshToken: string,
+    replacementRefreshToken: string,
+  ): Promise<RefreshRotationResult> {
+    const tokenHash = hashToken(refreshToken);
+
+    return this.sessionRepository.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(Session);
+      const session = await repository
+        .createQueryBuilder('session')
+        .setLock('pessimistic_write')
+        .where('session.tokenHash = :tokenHash', { tokenHash })
+        .getOne();
+
+      if (!session) return { status: 'invalid' };
+
+      if (session.revokedAt) {
+        await repository.update(
+          { userId: session.userId, revokedAt: IsNull() },
+          { revokedAt: new Date() },
+        );
+        return { status: 'reused' };
+      }
+
+      if (!this.isValid(session)) {
+        session.revokedAt = new Date();
+        await repository.save(session);
+        return { status: 'expired' };
+      }
+
+      session.revokedAt = new Date();
+      await repository.save(session);
+
+      const replacement = repository.create({
+        userId: session.userId,
+        tokenHash: hashToken(replacementRefreshToken),
+        expiresAt: this.calculateExpiry(),
+      });
+      const savedReplacement = await repository.save(replacement);
+
+      return {
+        status: 'rotated',
+        userId: session.userId,
+        sessionId: savedReplacement.id,
+      };
+    });
+  }
+
+  async isActive(id: string, userId: string): Promise<boolean> {
+    const session = await this.sessionRepository.findOne({
+      select: { id: true },
+      where: {
+        id,
+        userId,
+        revokedAt: IsNull(),
+        expiresAt: MoreThan(new Date()),
+      },
+    });
+    return session !== null;
   }
 
   async revoke(id: string): Promise<void> {

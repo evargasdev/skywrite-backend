@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import { hashToken } from '../../common/helpers.js';
 import { throwError, throwUnauthorized } from '../../common/throw-error.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
@@ -73,35 +73,42 @@ export class AuthService {
   }
 
   async refresh(dto: RefreshTokenDto) {
-    const tokenHash = hashToken(dto.refreshToken);
-    const session = await this.sessionsService.findByTokenHash(tokenHash);
+    const refreshToken = this.tokenService.generateRefreshToken();
+    const rotation = await this.sessionsService.rotateRefreshToken(
+      dto.refreshToken,
+      refreshToken,
+    );
 
-    if (!session) {
+    if (rotation.status === 'invalid') {
       return throwUnauthorized('Invalid refresh token');
     }
 
-    if (session.revokedAt) {
-      await this.sessionsService.revokeByUserId(session.userId);
-      return throwUnauthorized('Refresh token reuse detected; all sessions revoked');
+    if (rotation.status === 'reused') {
+      return throwUnauthorized(
+        'Refresh token reuse detected; all sessions revoked',
+      );
     }
 
-    if (!this.sessionsService.isValid(session)) {
+    if (rotation.status === 'expired') {
       return throwUnauthorized('Refresh token expired');
     }
 
-    const user = await this.usersService.findById(session.userId);
+    const user = await this.usersService.findById(rotation.userId);
     if (!user) {
+      await this.sessionsService.revoke(rotation.sessionId);
       return throwUnauthorized('User not found');
     }
 
-    await this.sessionsService.revoke(session.id);
-
-    const { tokens, sessionId } = await this.createSessionTokens(user.id, user.role);
+    const accessToken = this.tokenService.generateAccessToken({
+      userId: user.id,
+      role: user.role,
+      sessionId: rotation.sessionId,
+    });
 
     return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      sessionActive: sessionId,
+      accessToken,
+      refreshToken,
+      sessionActive: rotation.sessionId,
     };
   }
 
@@ -116,10 +123,19 @@ export class AuthService {
     return { success: true };
   }
 
-  async logoutBySessionId(dto: LogoutBySessionIdDto) {
+  async logoutBySessionId(
+    dto: LogoutBySessionIdDto,
+    currentUser: { userId: string; role: string },
+  ) {
     const session = await this.sessionsService.findById(dto.sessionId);
 
     if (session) {
+      if (
+        session.userId !== currentUser.userId &&
+        currentUser.role !== UserRole.STAFF
+      ) {
+        throw new ForbiddenException('You can only revoke your own sessions');
+      }
       await this.sessionsService.revoke(session.id);
     }
 
@@ -147,13 +163,22 @@ export class AuthService {
   }
 
   private async createSessionTokens(userId: string, role: UserRole) {
-    const tokens = this.tokenService.generateTokens({ userId, role });
+    const refreshToken = this.tokenService.generateRefreshToken();
 
     const session = await this.sessionsService.create({
       userId,
-      refreshToken: tokens.refreshToken,
+      refreshToken,
     });
 
-    return { tokens, sessionId: session.id };
+    const accessToken = this.tokenService.generateAccessToken({
+      userId,
+      role,
+      sessionId: session.id,
+    });
+
+    return {
+      tokens: { accessToken, refreshToken },
+      sessionId: session.id,
+    };
   }
 }

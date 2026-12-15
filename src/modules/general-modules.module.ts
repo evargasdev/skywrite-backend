@@ -7,6 +7,7 @@ import { ProfilesModule } from './profiles/profiles.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
 import { TicketsModule } from './tickets/tickets.module.js';
 import { UsersModule } from './users/users.module.js';
+import { CreditModule } from './credit/credit.module.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { UsersModule } from './users/users.module.js';
     PreordersModule,
     TicketsModule,
     SessionsModule,
+    CreditModule,
   ],
 })
 export class GeneralModulesModule {}

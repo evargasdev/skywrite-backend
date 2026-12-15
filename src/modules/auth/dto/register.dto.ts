@@ -1,12 +1,10 @@
 import {
   IsEmail,
-  IsEnum,
   IsNotEmpty,
   IsString,
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { UserRole } from '../../users/enum/user.enum.js';
 
 export class RegisterDto {
   @IsNotEmpty()
@@ -23,8 +21,4 @@ export class RegisterDto {
   @IsNotEmpty()
   @IsString()
   name: string;
-
-  @IsEnum(UserRole)
-  @IsNotEmpty()
-  role: UserRole;
 }
