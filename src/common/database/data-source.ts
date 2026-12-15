@@ -1,20 +1,10 @@
 import 'dotenv/config';
-import Joi from 'joi';
 import { join } from 'path';
 import { DataSource } from 'typeorm';
 import type { DataSourceOptions } from 'typeorm';
+import { databaseValidationSchema } from '../config/database-schema.js';
 
-export const validationSchema = Joi
-  .object({
-    PG_HOST: Joi.string().required(),
-    PG_PORT: Joi.string().required(),
-    PG_USERNAME: Joi.string().required(),
-    PG_PASSWORD: Joi.string().required(),
-    PG_DATABASE: Joi.string().required(),
-  })
-  .unknown(true);
-
-const { value: envs, error } = validationSchema.validate(process.env);
+const { value: envs, error } = databaseValidationSchema.validate(process.env);
 if (error) {
   throw Error(`Config validation error: ${error.message}`);
 }
