@@ -7,8 +7,26 @@ import { throwNotFound } from '../../common/throw-error.js';
 import { Game } from '../games/entities/game.entity.js';
 import { Profile } from '../profiles/entities/profile.entity.js';
 import { CreateLeaderboardDto } from './dto/create-leaderboard.dto.js';
+import { LeaderboardQueryDto } from './dto/leaderboard-query.dto.js';
 import { UpdateLeaderboardDto } from './dto/update-leaderboard.dto.js';
 import { Leaderboard } from './entities/leaderboard.entity.js';
+import { QueryCacheService } from '../../common/cache/query-cache.service.js';
+
+type RankedLeaderboardEntry = Pick<
+  Leaderboard,
+  | 'id'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'deletedAt'
+  | 'gameId'
+  | 'profileId'
+  | 'season'
+  | 'points'
+  | 'matchesPlayed'
+> & {
+  profile: Pick<Profile, 'id' | 'name'>;
+  position: number;
+};
 
 @Injectable()
 export class LeaderboardsService {
@@ -19,57 +37,101 @@ export class LeaderboardsService {
     private readonly gamesRepository: Repository<Game>,
     @InjectRepository(Profile)
     private readonly profilesRepository: Repository<Profile>,
+    private readonly queryCache: QueryCacheService,
   ) {}
 
   async findAll(
-    pagination: PaginationDto,
-  ): Promise<PaginationResponseDto<Leaderboard>> {
-    const { offset, limit } = pagination;
-    const [data, total] = await this.leaderboardsRepository
-      .createQueryBuilder('entry')
-      .where('entry.deletedAt IS NULL')
-      .orderBy('entry.points', 'DESC')
-      .addOrderBy('entry.matchesPlayed', 'DESC')
-      .skip(offset)
-      .take(limit)
-      .getManyAndCount();
-    return { data, total, offset, limit };
+    query: LeaderboardQueryDto,
+  ): Promise<PaginationResponseDto<RankedLeaderboardEntry>> {
+    return this.findRankedEntries(query);
+  }
+
+  async findSeasons(gameId?: string): Promise<string[]> {
+    const key = `leaderboards:seasons:${gameId ?? 'all'}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const query = this.leaderboardsRepository
+        .createQueryBuilder('entry')
+        .select('entry.season', 'season')
+        .distinct(true)
+        .where('entry.deletedAt IS NULL');
+      if (gameId) query.andWhere('entry.gameId = :gameId', { gameId });
+      const seasons = await query
+        .orderBy('entry.season', 'DESC')
+        .getRawMany<{ season: string }>();
+      return seasons.map(({ season }) => season);
+    });
   }
 
   async findByGame(
     gameId: string,
     pagination: PaginationDto,
-  ): Promise<PaginationResponseDto<Leaderboard>> {
-    const { offset, limit } = pagination;
-    const [data, total] = await this.leaderboardsRepository
-      .createQueryBuilder('entry')
-      .where('entry.gameId = :gameId', { gameId })
-      .andWhere('entry.deletedAt IS NULL')
-      .orderBy('entry.points', 'DESC')
-      .addOrderBy('entry.matchesPlayed', 'DESC')
-      .skip(offset)
-      .take(limit)
-      .getManyAndCount();
-    return { data, total, offset, limit };
+  ): Promise<PaginationResponseDto<RankedLeaderboardEntry>> {
+    return this.findRankedEntries({
+      offset: pagination.offset,
+      limit: pagination.limit,
+      gameId,
+    });
   }
 
   async findByGameAndSeason(
     gameId: string,
     season: string,
     pagination: PaginationDto,
-  ): Promise<PaginationResponseDto<Leaderboard>> {
-    const { offset, limit } = pagination;
-    const [data, total] = await this.leaderboardsRepository
-      .createQueryBuilder('entry')
-      .where('entry.gameId = :gameId', { gameId })
-      .andWhere('entry.season = :season', { season })
-      .andWhere('entry.deletedAt IS NULL')
-      .orderBy('entry.points', 'DESC')
-      .addOrderBy('entry.matchesPlayed', 'DESC')
-      .skip(offset)
-      .take(limit)
-      .getManyAndCount();
-    return { data, total, offset, limit };
+  ): Promise<PaginationResponseDto<RankedLeaderboardEntry>> {
+    return this.findRankedEntries({
+      offset: pagination.offset,
+      limit: pagination.limit,
+      gameId,
+      season,
+    });
+  }
+
+  private async findRankedEntries(
+    query: PaginationDto & { gameId?: string; season?: string },
+  ): Promise<PaginationResponseDto<RankedLeaderboardEntry>> {
+    const { offset, limit, gameId, season } = query;
+    const key = `leaderboards:list:${JSON.stringify({ offset, limit, gameId, season })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const builder = this.leaderboardsRepository
+        .createQueryBuilder('entry')
+        .innerJoinAndSelect('entry.profile', 'profile')
+        .select(['entry', 'profile.id', 'profile.name'])
+        .addSelect(
+          'RANK() OVER (PARTITION BY entry.gameId, entry.season ORDER BY entry.points DESC, entry.matchesPlayed DESC)',
+          'leaderboard_position',
+        )
+        .where('entry.deletedAt IS NULL');
+      if (gameId) builder.andWhere('entry.gameId = :gameId', { gameId });
+      if (season) builder.andWhere('entry.season = :season', { season });
+      builder
+        .orderBy('entry.points', 'DESC')
+        .addOrderBy('entry.matchesPlayed', 'DESC')
+        .skip(offset)
+        .take(limit);
+
+      const [result, total] = await Promise.all([
+        builder.getRawAndEntities(),
+        builder.clone().getCount(),
+      ]);
+      const data = result.entities.map((entry, index): RankedLeaderboardEntry => {
+        const rawRow: unknown = result.raw[index];
+        const position = readLeaderboardPosition(rawRow);
+        return {
+          id: entry.id,
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+          deletedAt: entry.deletedAt,
+          gameId: entry.gameId,
+          profileId: entry.profileId,
+          season: entry.season,
+          points: entry.points,
+          matchesPlayed: entry.matchesPlayed,
+          profile: { id: entry.profile.id, name: entry.profile.name },
+          position,
+        };
+      });
+      return { data, total, offset, limit };
+    });
   }
 
   async findMyPosition(
@@ -87,8 +149,10 @@ export class LeaderboardsService {
       parameters.push(season);
       conditions += ` AND season = $${parameters.length}`;
     }
-    return this.leaderboardsRepository.query(
-      `SELECT id, game_id AS "gameId", profile_id AS "profileId", season, points,
+    const key = `leaderboards:position:${JSON.stringify({ profileId, gameId, season })}`;
+    return this.queryCache.getOrLoad(key, () =>
+      this.leaderboardsRepository.query(
+        `SELECT id, game_id AS "gameId", profile_id AS "profileId", season, points,
               matches_played AS "matchesPlayed",
               RANK() OVER (
                 PARTITION BY game_id, season
@@ -97,7 +161,8 @@ export class LeaderboardsService {
        FROM leaderboards
        WHERE ${conditions}
        ORDER BY game_id, season, points DESC, matches_played DESC`,
-      parameters,
+        parameters,
+      ),
     );
   }
 
@@ -127,6 +192,7 @@ export class LeaderboardsService {
     });
     if (!entry)
       return throwNotFound('Leaderboard entry not found after upsert');
+    this.invalidateListCaches();
     return entry;
   }
 
@@ -162,18 +228,22 @@ export class LeaderboardsService {
     });
     if (!entry)
       return throwNotFound('Leaderboard entry not found after points update');
+    this.invalidateListCaches();
     return entry;
   }
 
   async update(id: string, dto: UpdateLeaderboardDto): Promise<Leaderboard> {
     const entry = await this.findEntry(id);
     Object.assign(entry, dto);
-    return this.leaderboardsRepository.save(entry);
+    const updated = await this.leaderboardsRepository.save(entry);
+    this.invalidateListCaches();
+    return updated;
   }
 
   async removeEntry(id: string): Promise<void> {
     const entry = await this.findEntry(id);
     await this.leaderboardsRepository.softDelete(entry.id);
+    this.invalidateListCaches();
   }
 
   private async findEntry(id: string): Promise<Leaderboard> {
@@ -193,4 +263,25 @@ export class LeaderboardsService {
     if (!game) throwNotFound('Game not found');
     if (!profile) throwNotFound('Profile not found');
   }
+
+  private invalidateListCaches(): void {
+    this.queryCache.invalidate('leaderboards:list');
+    this.queryCache.invalidate('leaderboards:seasons');
+    this.queryCache.invalidate('leaderboards:position');
+  }
+}
+
+function readLeaderboardPosition(raw: unknown): number {
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    !('leaderboard_position' in raw)
+  ) {
+    throw new Error('Leaderboard query did not return a position');
+  }
+  const position = Number(raw.leaderboard_position);
+  if (!Number.isInteger(position) || position < 1) {
+    throw new Error('Leaderboard query returned an invalid position');
+  }
+  return position;
 }

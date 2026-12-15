@@ -11,12 +11,14 @@ import {
 import { CreateGameDto } from './dto/create-game.dto.js';
 import { UpdateGameDto } from './dto/update-game.dto.js';
 import { Game } from './entities/game.entity.js';
+import { QueryCacheService } from '../../common/cache/query-cache.service.js';
 
 @Injectable()
 export class GamesService {
   constructor(
     @InjectRepository(Game)
     private readonly gamesRepository: Repository<Game>,
+    private readonly queryCache: QueryCacheService,
   ) {}
 
   async create(dto: CreateGameDto): Promise<Game> {
@@ -24,7 +26,10 @@ export class GamesService {
       return throwConflict('Game slug already exists');
     }
     try {
-      return await this.gamesRepository.save(this.gamesRepository.create(dto));
+      const game = await this.gamesRepository.save(this.gamesRepository.create(dto));
+      this.queryCache.invalidate('games:list');
+      this.queryCache.invalidate('preorders:list');
+      return game;
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         return throwConflict('Game slug already exists');
@@ -41,24 +46,26 @@ export class GamesService {
     paginationDto: PaginationDto,
   ): Promise<PaginationResponseDto<Game>> {
     const { offset, limit, search } = paginationDto;
+    const key = `games:list:${JSON.stringify({ offset, limit, search })}`;
+    return this.queryCache.getOrLoad(key, async () => {
+      const query = this.gamesRepository
+        .createQueryBuilder('games')
+        .where('games.deletedAt IS NULL');
 
-    const query = this.gamesRepository
-      .createQueryBuilder('games')
-      .where('games.deletedAt IS NULL');
+      if (search) {
+        query.andWhere('LOWER(games.name) LIKE LOWER(:search)', {
+          search: `%${search}%`,
+        });
+      }
 
-    if (search) {
-      query.andWhere('LOWER(games.name) LIKE LOWER(:search)', {
-        search: `%${search}%`,
-      });
-    }
+      const [data, total] = await query
+        .orderBy('games.name', 'ASC')
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
 
-    const [data, total] = await query
-      .orderBy('games.name', 'ASC')
-      .skip(offset)
-      .take(limit)
-      .getManyAndCount();
-
-    return { data, total, offset, limit };
+      return { data, total, offset, limit };
+    });
   }
 
   async findOne(id: string): Promise<Game> {
@@ -82,7 +89,10 @@ export class GamesService {
     }
     Object.assign(game, dto);
     try {
-      return await this.gamesRepository.save(game);
+      const updated = await this.gamesRepository.save(game);
+      this.queryCache.invalidate('games:list');
+      this.queryCache.invalidate('preorders:list');
+      return updated;
     } catch (error) {
       if (this.isUniqueViolation(error)) {
         return throwConflict('Game slug already exists');
@@ -98,12 +108,17 @@ export class GamesService {
   async setActive(id: string, isActive: boolean): Promise<Game> {
     const game = await this.findOne(id);
     game.isActive = isActive;
-    return this.gamesRepository.save(game);
+    const updated = await this.gamesRepository.save(game);
+    this.queryCache.invalidate('games:list');
+    this.queryCache.invalidate('preorders:list');
+    return updated;
   }
 
   async softDelete(id: string): Promise<void> {
     const game = await this.findOne(id);
     await this.gamesRepository.softDelete(game.id);
+    this.queryCache.invalidate('games:list');
+    this.queryCache.invalidate('preorders:list');
   }
 
   private isUniqueViolation(error: unknown): boolean {
