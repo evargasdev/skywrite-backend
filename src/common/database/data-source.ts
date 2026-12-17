@@ -4,7 +4,10 @@ import { DataSource } from 'typeorm';
 import type { DataSourceOptions } from 'typeorm';
 import { databaseValidationSchema } from '../config/database-schema.js';
 
-const { value: envs, error } = databaseValidationSchema.validate(process.env);
+const { value: envs, error } = databaseValidationSchema.validate(process.env, {
+  allowUnknown: true,
+});
+
 if (error) {
   throw Error(`Config validation error: ${error.message}`);
 }
