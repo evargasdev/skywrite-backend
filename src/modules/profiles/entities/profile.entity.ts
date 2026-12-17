@@ -23,6 +23,9 @@ export class Profile extends Base {
   @Column({ type: 'varchar' })
   name: string;
 
+  @Column({ name: 'phone_number', type: 'varchar' })
+  phoneNumber: string;
+
   @Column({ name: 'qr_token', type: 'uuid', unique: true })
   @Generated('uuid')
   qrToken: string;

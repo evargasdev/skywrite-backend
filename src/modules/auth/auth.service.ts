@@ -40,6 +40,7 @@ export class AuthService {
     await this.profilesService.create({
       userId: user.id,
       name: dto.name,
+      phoneNumber: dto.phoneNumber
     });
 
     const { passwordHash: _passwordHash, ...safeUser } = user;

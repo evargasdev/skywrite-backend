@@ -21,4 +21,9 @@ export class RegisterDto {
   @IsNotEmpty()
   @IsString()
   name: string;
+
+  @IsNotEmpty()
+  @IsString()
+  @MaxLength(14)
+  phoneNumber: string;
 }

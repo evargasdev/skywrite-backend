@@ -18,6 +18,7 @@ import { QueryCacheService } from '../../common/cache/query-cache.service.js';
 export interface PlayerProfileSummary {
   id: string;
   name: string;
+  phoneNumber: string;
   qrToken: string;
   currentStamps: number;
   completedCards: number;
@@ -44,7 +45,11 @@ export class ProfilesService {
     }
     try {
       const profile = await this.profilesRepository.save(
-        this.profilesRepository.create({ userId: dto.userId, name: dto.name }),
+        this.profilesRepository.create({
+          userId: dto.userId,
+          name: dto.name,
+          phoneNumber: dto.phoneNumber,
+        }),
       );
       this.queryCache.invalidate('profiles:list');
       this.queryCache.invalidate(`profiles:by-user:${dto.userId}`);
@@ -96,6 +101,7 @@ export class ProfilesService {
       .select([
         'profile.id',
         'profile.name',
+        'profile.phoneNumber',
         'profile.qrToken',
         'profile.currentStamps',
         'profile.completedCards',
@@ -121,6 +127,7 @@ export class ProfilesService {
         .select([
           'profile.id',
           'profile.name',
+          'profile.phoneNumber',
           'profile.qrToken',
           'profile.currentStamps',
           'profile.completedCards',
@@ -131,7 +138,7 @@ export class ProfilesService {
         .andWhere('user.role = :role', { role: UserRole.PLAYER });
       if (search) {
         query.andWhere(
-          '(LOWER(profile.name) LIKE LOWER(:search) OR LOWER(user.email) LIKE LOWER(:search))',
+          '(LOWER(profile.name) LIKE LOWER(:search) OR LOWER(user.email) LIKE LOWER(:search) OR LOWER(profile.phoneNumber) LIKE LOWER(:search))',
           { search: `%${search}%` },
         );
       }
@@ -163,6 +170,7 @@ export class ProfilesService {
   async update(id: string, dto: UpdateProfileDto): Promise<Profile> {
     const profile = await this.findOne(id);
     if (dto.name !== undefined) profile.name = dto.name;
+    if (dto.phoneNumber !== undefined) profile.phoneNumber = dto.phoneNumber;
     const updated = await this.profilesRepository.save(profile);
     this.queryCache.invalidate('profiles:list');
     this.queryCache.invalidate(`profiles:by-user:${profile.userId}`);
@@ -197,6 +205,7 @@ export class ProfilesService {
     return {
       id: profile.id,
       name: profile.name,
+      phoneNumber: profile.phoneNumber,
       qrToken: profile.qrToken,
       currentStamps: profile.currentStamps,
       completedCards: profile.completedCards,

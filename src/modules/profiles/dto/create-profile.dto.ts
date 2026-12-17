@@ -9,4 +9,9 @@ export class CreateProfileDto {
   @IsNotEmpty()
   @MaxLength(255)
   name: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(14)
+  phoneNumber: string;
 }
